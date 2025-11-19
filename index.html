@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reconocimiento con Teachable Machine</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/pose@latest/dist/teachablemachine-pose.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/speech-commands@latest/dist/speech-commands.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+        
+        .tabs {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+        }
+        
+        .tab {
+            padding: 15px 30px;
+            background: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+            transition: all 0.3s;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        
+        .tab:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(0,0,0,0.2);
+        }
+        
+        .tab.active {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+        }
+        
+        .content {
+            display: none;
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+        
+        .content.active {
+            display: block;
+        }
+        
+        .section {
+            margin-bottom: 20px;
+        }
+        
+        .section h2 {
+            color: #667eea;
+            margin-bottom: 15px;
+        }
+        
+        .input-group {
+            margin-bottom: 15px;
+        }
+        
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #333;
+        }
+        
+        input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            font-size: 14px;
+        }
+        
+        button {
+            padding: 12px 25px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+            transition: all 0.3s;
+            margin-right: 10px;
+        }
+        
+        button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+        }
+        
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        #webcam-container, #pose-canvas {
+            display: flex;
+            justify-content: center;
+            margin: 20px 0;
+        }
+        
+        canvas {
+            border-radius: 10px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+        
+        #label-container, #pose-label-container {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        
+        .prediction {
+            background: #f8f9fa;
+            padding: 12px;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+        }
+        
+        .prediction-bar {
+            height: 20px;
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+            border-radius: 4px;
+            margin-top: 5px;
+            transition: width 0.3s;
+        }
+        
+        .status {
+            padding: 15px;
+            background: #e3f2fd;
+            border-radius: 8px;
+            margin: 15px 0;
+            border-left: 4px solid #2196F3;
+        }
+        
+        .error {
+            background: #ffebee;
+            border-left-color: #f44336;
+        }
+        
+        .success {
+            background: #e8f5e9;
+            border-left-color: #4caf50;
+        }
+
+        #audio-container {
+            text-align: center;
+            margin: 20px 0;
+        }
+
+        .recording {
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🤖 Reconocimiento con Teachable Machine</h1>
+        
+        <div class="tabs">
+            <button class="tab active" onclick="switchTab('face')">👤 Reconocimiento Facial</button>
+            <button class="tab" onclick="switchTab('voice')">🎤 Reconocimiento de Voz</button>
+            <button class="tab" onclick="switchTab('pose')">🧘 Detección de Pose</button>
+        </div>
+
+        <!-- Reconocimiento Facial -->
+        <div id="face" class="content active">
+            <div class="section">
+                <h2>Reconocimiento Facial</h2>
+                <div class="input-group">
+                    <label>URL del modelo de Teachable Machine:</label>
+                    <input type="text" id="face-model-url" value="https://teachablemachine.withgoogle.com/models/TpnAvxJ2R/" placeholder="https://teachablemachine.withgoogle.com/models/tu-modelo/">
+                </div>
+                <button onclick="initFaceModel()">Cargar Modelo</button>
+                <button onclick="startFaceDetection()" id="start-face" disabled>Iniciar Cámara</button>
+                <button onclick="stopFaceDetection()" id="stop-face" disabled>Detener</button>
+            </div>
+            <div id="face-status"></div>
+            <div id="webcam-container"></div>
+            <div id="label-container"></div>
+        </div>
+
+        <!-- Reconocimiento de Voz -->
+        <div id="voice" class="content">
+            <div class="section">
+                <h2>Reconocimiento de Voz</h2>
+                <div class="input-group">
+                    <label>URL del modelo de Teachable Machine:</label>
+                    <input type="text" id="voice-model-url" value="https://teachablemachine.withgoogle.com/models/9mROkJang/" placeholder="https://teachablemachine.withgoogle.com/models/tu-modelo/">
+                </div>
+                <button onclick="initVoiceModel()">Cargar Modelo</button>
+                <button onclick="startVoiceDetection()" id="start-voice" disabled>Iniciar Micrófono</button>
+                <button onclick="stopVoiceDetection()" id="stop-voice" disabled>Detener</button>
+            </div>
+            <div id="voice-status"></div>
+            <div id="audio-container"></div>
+        </div>
+
+        <!-- Detección de Pose -->
+        <div id="pose" class="content">
+            <div class="section">
+                <h2>Detección de Pose (Dormido/Despierto)</h2>
+                <div class="input-group">
+                    <label>URL del modelo de Teachable Machine:</label>
+                    <input type="text" id="pose-model-url" value="https://teachablemachine.withgoogle.com/models/e6ZCl-YDp/" placeholder="https://teachablemachine.withgoogle.com/models/tu-modelo/">
+                </div>
+                <button onclick="initPoseModel()">Cargar Modelo</button>
+                <button onclick="startPoseDetection()" id="start-pose" disabled>Iniciar Cámara</button>
+                <button onclick="stopPoseDetection()" id="stop-pose" disabled>Detener</button>
+            </div>
+            <div id="pose-status"></div>
+            <div id="pose-canvas"></div>
+            <div id="pose-label-container"></div>
+        </div>
+    </div>
+
+    <script>
+        let faceModel, voiceModel, poseModel;
+        let faceWebcam, poseWebcam;
+        let maxPredictions;
+        let faceAnimationId, poseAnimationId;
+
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.content').forEach(c => c.classList.remove('active'));
+            event.target.classList.add('active');
+            document.getElementById(tabName).classList.add('active');
+        }
+
+        // RECONOCIMIENTO FACIAL
+        async function initFaceModel() {
+            const modelURL = document.getElementById('face-model-url').value.trim();
+            if (!modelURL) {
+                showStatus('face-status', 'Por favor ingresa la URL del modelo', 'error');
+                return;
+            }
+            
+            try {
+                const URL = modelURL.endsWith('/') ? modelURL : modelURL + '/';
+                showStatus('face-status', 'Cargando modelo...', 'status');
+                
+                const modelPath = URL + "model.json";
+                const metadataPath = URL + "metadata.json";
+                
+                faceModel = await tmImage.load(modelPath, metadataPath);
+                maxPredictions = faceModel.getTotalClasses();
+                
+                showStatus('face-status', '✓ Modelo cargado correctamente', 'success');
+                document.getElementById('start-face').disabled = false;
+            } catch (error) {
+                showStatus('face-status', 'Error al cargar el modelo: ' + error.message, 'error');
+            }
+        }
+
+        async function startFaceDetection() {
+            const flip = true;
+            faceWebcam = new tmImage.Webcam(400, 400, flip);
+            await faceWebcam.setup();
+            await faceWebcam.play();
+            
+            document.getElementById('webcam-container').innerHTML = '';
+            document.getElementById('webcam-container').appendChild(faceWebcam.canvas);
+            
+            document.getElementById('start-face').disabled = true;
+            document.getElementById('stop-face').disabled = false;
+            
+            const labelContainer = document.getElementById('label-container');
+            labelContainer.innerHTML = '';
+            for (let i = 0; i < maxPredictions; i++) {
+                labelContainer.appendChild(document.createElement('div'));
+            }
+            
+            window.requestAnimationFrame(loopFace);
+        }
+
+        async function loopFace() {
+            faceWebcam.update();
+            const prediction = await faceModel.predict(faceWebcam.canvas);
+            
+            const labelContainer = document.getElementById('label-container');
+            for (let i = 0; i < maxPredictions; i++) {
+                const percentage = (prediction[i].probability * 100).toFixed(2);
+                labelContainer.childNodes[i].innerHTML = `
+                    <div class="prediction">
+                        <strong>${prediction[i].className}</strong>: ${percentage}%
+                        <div class="prediction-bar" style="width: ${percentage}%"></div>
+                    </div>
+                `;
+            }
+            
+            faceAnimationId = window.requestAnimationFrame(loopFace);
+        }
+
+        function stopFaceDetection() {
+            if (faceWebcam) {
+                faceWebcam.stop();
+                window.cancelAnimationFrame(faceAnimationId);
+                document.getElementById('webcam-container').innerHTML = '';
+                document.getElementById('label-container').innerHTML = '';
+                document.getElementById('start-face').disabled = false;
+                document.getElementById('stop-face').disabled = true;
+            }
+        }
+
+        // RECONOCIMIENTO DE VOZ
+        let voiceRecognizer;
+        let voiceMaxPredictions;
+        let voiceAnimationId;
+
+        async function initVoiceModel() {
+            const modelURL = document.getElementById('voice-model-url').value.trim();
+            if (!modelURL) {
+                showStatus('voice-status', 'Por favor ingresa la URL del modelo', 'error');
+                return;
+            }
+            
+            try {
+                const checkpointURL = modelURL + "model.json";
+                const metadataURL = modelURL + "metadata.json";
+                
+                showStatus('voice-status', 'Cargando modelo de audio...', 'status');
+                
+                voiceRecognizer = await createVoiceModel(checkpointURL, metadataURL);
+                voiceMaxPredictions = voiceRecognizer.wordLabels().length;
+                
+                showStatus('voice-status', '✓ Modelo de audio cargado correctamente', 'success');
+                document.getElementById('start-voice').disabled = false;
+            } catch (error) {
+                showStatus('voice-status', 'Error al cargar el modelo: ' + error.message, 'error');
+            }
+        }
+
+        async function createVoiceModel(checkpointURL, metadataURL) {
+            const recognizer = speechCommands.create(
+                "BROWSER_FFT",
+                undefined,
+                checkpointURL,
+                metadataURL
+            );
+            await recognizer.ensureModelLoaded();
+            return recognizer;
+        }
+
+        async function startVoiceDetection() {
+            showStatus('voice-status', '🎤 Escuchando... Habla ahora', 'status');
+            document.getElementById('start-voice').disabled = true;
+            document.getElementById('stop-voice').disabled = false;
+            
+            const labelContainer = document.getElementById('audio-container');
+            labelContainer.innerHTML = '<div class="status recording">🔴 Grabando audio...</div>';
+            
+            for (let i = 0; i < voiceMaxPredictions; i++) {
+                const div = document.createElement('div');
+                labelContainer.appendChild(div);
+            }
+            
+            voiceRecognizer.listen(result => {
+                const scores = result.scores;
+                for (let i = 0; i < voiceMaxPredictions; i++) {
+                    const percentage = (scores[i] * 100).toFixed(2);
+                    const className = voiceRecognizer.wordLabels()[i];
+                    labelContainer.childNodes[i + 1].innerHTML = `
+                        <div class="prediction">
+                            <strong>${className}</strong>: ${percentage}%
+                            <div class="prediction-bar" style="width: ${percentage}%"></div>
+                        </div>
+                    `;
+                }
+            }, {
+                includeSpectrogram: false,
+                probabilityThreshold: 0.75,
+                invokeCallbackOnNoiseAndUnknown: true,
+                overlapFactor: 0.50
+            });
+        }
+
+        function stopVoiceDetection() {
+            if (voiceRecognizer) {
+                voiceRecognizer.stopListening();
+                document.getElementById('audio-container').innerHTML = '';
+                document.getElementById('start-voice').disabled = false;
+                document.getElementById('stop-voice').disabled = true;
+                showStatus('voice-status', 'Detenido', 'status');
+            }
+        }
+
+        // DETECCIÓN DE POSE
+        let poseMaxPredictions;
+        
+        async function initPoseModel() {
+            const modelURL = document.getElementById('pose-model-url').value.trim();
+            if (!modelURL) {
+                showStatus('pose-status', 'Por favor ingresa la URL del modelo', 'error');
+                return;
+            }
+            
+            try {
+                const URL = modelURL.endsWith('/') ? modelURL : modelURL + '/';
+                showStatus('pose-status', 'Cargando modelo de pose...', 'status');
+                
+                const modelPath = URL + "model.json";
+                const metadataPath = URL + "metadata.json";
+                
+                poseModel = await tmPose.load(modelPath, metadataPath);
+                poseMaxPredictions = poseModel.getTotalClasses();
+                
+                showStatus('pose-status', '✓ Modelo de pose cargado correctamente', 'success');
+                document.getElementById('start-pose').disabled = false;
+            } catch (error) {
+                showStatus('pose-status', 'Error al cargar el modelo: ' + error.message, 'error');
+                console.error('Error detallado:', error);
+            }
+        }
+
+        async function startPoseDetection() {
+            try {
+                showStatus('pose-status', 'Iniciando cámara...', 'status');
+                
+                const size = 400;
+                const flip = true;
+                poseWebcam = new tmPose.Webcam(size, size, flip);
+                
+                await poseWebcam.setup({ facingMode: 'user' });
+                await poseWebcam.play();
+                
+                showStatus('pose-status', '✓ Cámara iniciada', 'success');
+                
+                const canvas = document.createElement('canvas');
+                canvas.width = size;
+                canvas.height = size;
+                document.getElementById('pose-canvas').innerHTML = '';
+                document.getElementById('pose-canvas').appendChild(canvas);
+                
+                document.getElementById('start-pose').disabled = true;
+                document.getElementById('stop-pose').disabled = false;
+                
+                const labelContainer = document.getElementById('pose-label-container');
+                labelContainer.innerHTML = '';
+                for (let i = 0; i < poseMaxPredictions; i++) {
+                    labelContainer.appendChild(document.createElement('div'));
+                }
+                
+                window.requestAnimationFrame(loopPose);
+            } catch (error) {
+                showStatus('pose-status', 'Error al iniciar la cámara: ' + error.message, 'error');
+                console.error('Error detallado:', error);
+            }
+        }
+
+        async function loopPose() {
+            try {
+                poseWebcam.update();
+                const { pose, posenetOutput } = await poseModel.estimatePose(poseWebcam.canvas);
+                const prediction = await poseModel.predict(posenetOutput);
+                
+                const labelContainer = document.getElementById('pose-label-container');
+                for (let i = 0; i < poseMaxPredictions; i++) {
+                    const percentage = (prediction[i].probability * 100).toFixed(2);
+                    labelContainer.childNodes[i].innerHTML = `
+                        <div class="prediction">
+                            <strong>${prediction[i].className}</strong>: ${percentage}%
+                            <div class="prediction-bar" style="width: ${percentage}%"></div>
+                        </div>
+                    `;
+                }
+                
+                const canvas = document.querySelector('#pose-canvas canvas');
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(poseWebcam.canvas, 0, 0);
+                if (pose) {
+                    drawPose(pose, ctx);
+                }
+                
+                poseAnimationId = window.requestAnimationFrame(loopPose);
+            } catch (error) {
+                console.error('Error en loop de pose:', error);
+                stopPoseDetection();
+                showStatus('pose-status', 'Error durante la detección: ' + error.message, 'error');
+            }
+        }
+
+        function drawPose(pose, ctx) {
+            if (pose.keypoints) {
+                for (let i = 0; i < pose.keypoints.length; i++) {
+                    const keypoint = pose.keypoints[i];
+                    if (keypoint.score > 0.2) {
+                        ctx.beginPath();
+                        ctx.arc(keypoint.position.x, keypoint.position.y, 8, 0, 2 * Math.PI);
+                        ctx.fillStyle = '#00ff00';
+                        ctx.fill();
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.lineWidth = 2;
+                        ctx.stroke();
+                    }
+                }
+            }
+        }
+
+        function stopPoseDetection() {
+            if (poseWebcam) {
+                poseWebcam.stop();
+                if (poseAnimationId) {
+                    window.cancelAnimationFrame(poseAnimationId);
+                }
+                document.getElementById('pose-canvas').innerHTML = '';
+                document.getElementById('pose-label-container').innerHTML = '';
+                document.getElementById('start-pose').disabled = false;
+                document.getElementById('stop-pose').disabled = true;
+                showStatus('pose-status', 'Cámara detenida', 'status');
+            }
+        }
+
+        function showStatus(elementId, message, type) {
+            const statusDiv = document.getElementById(elementId);
+            statusDiv.className = `status ${type}`;
+            statusDiv.innerHTML = message;
+        }
+    </script>
+</body>
+</html>
